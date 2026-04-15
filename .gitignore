@@ -1,0 +1,15 @@
+# Terraform State
+*.tfstate
+*.tfstate.*
+crash.log
+crash.log.*
+
+# Terraform Plugins
+.terraform/
+
+# Terraform Variables (Keep secrets out of git)
+*.tfvars
+*.tfvars.json
+
+# Environment variables
+.env
