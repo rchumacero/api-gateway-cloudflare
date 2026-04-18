@@ -43,6 +43,16 @@ resource "cloudflare_workers_script" "api_gateway_worker" {
     name = "OBITUARY_SERVICE_URL"
     text = "${var.obituary_service.protocol}://${var.obituary_service.server}:${var.obituary_service.port}${var.obituary_service.path}"
   }
+
+  plain_text_binding {
+    name = "ZITADEL_ISSUER"
+    text = var.zitadel_issuer
+  }
+
+  plain_text_binding {
+    name = "ZITADEL_CLIENT_ID"
+    text = var.zitadel_client_id
+  }
 }
 
 # Worker Route

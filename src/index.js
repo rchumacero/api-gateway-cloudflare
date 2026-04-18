@@ -1,7 +1,13 @@
+/**
+ * Cloudflare API Gateway - KPLIAN
+ * Secure routing with Zitadel JWT validation
+ */
+
 const ALLOWED_ORIGINS = [
   'http://127.0.0.1:5173',
   'http://localhost:5173',
   'http://localhost:3000',
+  'http://localhost:8081'
 ];
 
 const CORS_HEADERS = {
@@ -11,27 +17,112 @@ const CORS_HEADERS = {
   'Access-Control-Max-Age': '86400',
 };
 
+// Global cache for JWKS keys to improve performance
+let jwksCache = null;
+
 function getCorsHeaders(origin) {
-  if (ALLOWED_ORIGINS.includes(origin)) {
+  if (ALLOWED_ORIGINS.includes(origin) || (origin && origin.includes('localhost'))) {
     return { ...CORS_HEADERS, 'Access-Control-Allow-Origin': origin };
   }
-  return {};
+  return { ...CORS_HEADERS, 'Access-Control-Allow-Origin': origin || '*' };
+}
+
+/**
+ * Decodes Base64URL strings safely
+ */
+function base64urlDecode(str) {
+  const cleaned = str.replace(/-/g, '+').replace(/_/g, '/').replace(/[^A-Za-z0-9\+\/]/g, '');
+  const padded = cleaned.padEnd(cleaned.length + (4 - cleaned.length % 4) % 4, '=');
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new TextDecoder().decode(bytes).replace(/[\x00-\x1F\x7F-\x9F\uFEFF]/g, '');
+}
+
+/**
+ * Validates JWT from Zitadel (RS256)
+ */
+async function verifyJWT(token, env) {
+  try {
+    const parts = token.trim().split('.');
+    if (parts.length !== 3) throw new Error('Malformed token structure');
+
+    const header = JSON.parse(base64urlDecode(parts[0]));
+    const payload = JSON.parse(base64urlDecode(parts[1]));
+    
+    // Claim validation
+    const now = Math.floor(Date.now() / 1000);
+    if (payload.iss !== env.ZITADEL_ISSUER) throw new Error('Invalid token issuer');
+    if (payload.exp < now) throw new Error('Token has expired');
+    
+    const isAudValid = payload.aud === env.ZITADEL_CLIENT_ID || 
+                      (Array.isArray(payload.aud) && payload.aud.includes(env.ZITADEL_CLIENT_ID));
+    
+    if (!isAudValid) throw new Error('Token audience mismatch');
+
+    // Fetch and cache JWKS
+    if (!jwksCache) {
+      const issuer = env.ZITADEL_ISSUER.endsWith('/') ? env.ZITADEL_ISSUER.slice(0, -1) : env.ZITADEL_ISSUER;
+      const jwksUrl = `${issuer}/oauth/v2/keys`;
+      const resp = await fetch(jwksUrl);
+      if (!resp.ok) throw new Error('Could not fetch JWKS from Zitadel');
+      jwksCache = await resp.json();
+    }
+
+    const keyData = jwksCache.keys.find(k => k.kid === header.kid);
+    if (!keyData) throw new Error('Matching public key not found in JWKS');
+
+    // Verify signature using Web Crypto API
+    const key = await crypto.subtle.importKey(
+      'jwk', keyData,
+      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+      false, ['verify']
+    );
+
+    const signature = Uint8Array.from(atob(parts[2].replace(/-/g, '+').replace(/_/g, '/').replace(/[^A-Za-z0-9\+\/]/g, '')), c => c.charCodeAt(0));
+    const data = new TextEncoder().encode(parts[0] + '.' + parts[1]);
+    const isValid = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, signature, data);
+
+    if (!isValid) throw new Error('Invalid token signature');
+
+    return { valid: true, payload };
+  } catch (err) {
+    return { valid: false, error: err.message };
+  }
 }
 
 export default {
   async fetch(request, env) {
-    const url = new URL(request.url);
-    const path = url.pathname;
     const origin = request.headers.get('Origin') || '';
 
-    // Handle CORS preflight
+    // Handle Pre-flight
     if (request.method === 'OPTIONS') {
-      return new Response(null, {
-        status: 204,
-        headers: getCorsHeaders(origin),
+      return new Response(null, { status: 204, headers: getCorsHeaders(origin) });
+    }
+
+    // Authentication Layer
+    const authHeader = request.headers.get('Authorization');
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return new Response(JSON.stringify({ error: 'Unauthorized', details: 'Missing Authorization header' }), { 
+        status: 401, 
+        headers: { ...getCorsHeaders(origin), 'Content-Type': 'application/json' } 
       });
     }
 
+    const token = authHeader.split(' ')[1];
+    const authResult = await verifyJWT(token, env);
+
+    if (!authResult.valid) {
+      return new Response(JSON.stringify({ 
+        error: 'Unauthorized', 
+        details: authResult.error 
+      }), {
+        status: 401,
+        headers: { ...getCorsHeaders(origin), 'Content-Type': 'application/json' },
+      });
+    }
+
+    // Routing Logic
     const routes = {
       '/parameter': env.PARAMETER_SERVICE_URL,
       '/bucket': env.BUCKET_SERVICE_URL,
@@ -43,49 +134,35 @@ export default {
       '/obituary': env.OBITUARY_SERVICE_URL,
     };
 
-    let targetUrl = null;
+    const url = new URL(request.url);
+    const path = url.pathname;
     const prefix = Object.keys(routes).find(p => path.startsWith(p));
 
-    if (prefix) {
-      // Strips the prefix and appends the rest to the base service URL
-      // Example: /access/api/v1/profiles -> ACCESS_SERVICE_URL + /api/v1/profiles
-      const subPath = path.slice(prefix.length);
-      targetUrl = routes[prefix] + subPath;
+    if (!prefix) {
+      return new Response('Not Found', { status: 404, headers: getCorsHeaders(origin) });
     }
 
-    if (!targetUrl) {
-      return new Response('Route not found', {
-        status: 404,
-        headers: getCorsHeaders(origin),
-      });
-    }
-
-    // Rewrite the URL for the backend
-    const backendRequest = new Request(targetUrl, {
-      method: request.method,
-      headers: request.headers,
-      body: request.method !== 'GET' && request.method !== 'HEAD' ? request.body : null,
-      redirect: 'follow',
-    });
-
+    const targetUrl = routes[prefix] + path.slice(prefix.length) + url.search;
+    const backendHeaders = new Headers(request.headers);
+    
+    // Inject identity header for microservices
+    backendHeaders.set('X-User-Id', authResult.payload.sub);
+    
     try {
-      const response = await fetch(backendRequest);
-      // Inject CORS headers into the proxied response
+      const response = await fetch(new Request(targetUrl, {
+        method: request.method,
+        headers: backendHeaders,
+        body: request.method !== 'GET' && request.method !== 'HEAD' ? request.body : null,
+        redirect: 'follow',
+      }));
+
       const newHeaders = new Headers(response.headers);
-      const corsHeaders = getCorsHeaders(origin);
-      for (const [key, value] of Object.entries(corsHeaders)) {
-        newHeaders.set(key, value);
-      }
-      return new Response(response.body, {
-        status: response.status,
-        statusText: response.statusText,
-        headers: newHeaders,
-      });
-    } catch (error) {
-      return new Response(
-        `Error connecting to backend: ${error.message}. Please check if the backend is publicly accessible.`,
-        { status: 502, headers: getCorsHeaders(origin) }
-      );
+      const cors = getCorsHeaders(origin);
+      for (const [k, v] of Object.entries(cors)) newHeaders.set(k, v);
+
+      return new Response(response.body, { status: response.status, headers: newHeaders });
+    } catch (e) {
+      return new Response(`Gateway error: ${e.message}`, { status: 502, headers: getCorsHeaders(origin) });
     }
-  },
+  }
 };

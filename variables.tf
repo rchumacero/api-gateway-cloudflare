@@ -20,6 +20,18 @@ variable "domain" {
   default     = "api.kplian.local"
 }
 
+variable "zitadel_issuer" {
+  description = "Zitadel authority/issuer URL"
+  type        = string
+  default     = "https://dev-zitadel.kplian.com"
+}
+
+variable "zitadel_client_id" {
+  description = "Zitadel Client ID (Audience)"
+  type        = string
+  default     = "368738515862683652"
+}
+
 # ========================================
 # SERVICES CONFIGURATION
 # ========================================
