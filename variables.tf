@@ -1,3 +1,6 @@
+# ========================================
+# CLOUDFLARE AUTH
+# ========================================
 variable "cloudflare_api_token" {
   description = "Cloudflare API Token"
   type        = string
@@ -10,172 +13,62 @@ variable "cloudflare_account_id" {
 }
 
 variable "cloudflare_zone_id" {
-  description = "Cloudflare Zone ID where the gateway will be hosted"
+  description = "Cloudflare Zone ID"
   type        = string
 }
 
+# ========================================
+# DOMAINS
+# ========================================
 variable "domain" {
-  description = "Domain name for the API Gateway (e.g. api.kplian.com)"
+  description = "Domain name for the API Gateway"
   type        = string
-  default     = "api.kplian.local"
 }
 
+variable "frontend_domain" {
+  description = "Domain name for the Web App"
+  type        = string
+  default     = "app.kplian.com"
+}
+
+# ========================================
+# ZITADEL
+# ========================================
 variable "zitadel_issuer" {
   description = "Zitadel authority/issuer URL"
   type        = string
-  default     = "https://dev-zitadel.kplian.com"
 }
 
 variable "zitadel_client_id" {
   description = "Zitadel Client ID (Audience)"
   type        = string
-  default     = "368738515862683652"
 }
 
 # ========================================
-# SERVICES CONFIGURATION
+# SERVICES
 # ========================================
-
-variable "parameter_service" {
-  description = "Configuration for Parameter service"
-  type = object({
+variable "services" {
+  description = "Map of microservices and their configurations"
+  type = map(object({
     enabled  = bool
     protocol = string
     server   = string
     port     = number
     path     = string
-  })
-  default = {
-    enabled  = true
-    protocol = "https"
-    server   = "parameter-internal.kplian.com"
-    port     = 443
-    path     = ""
-  }
+  }))
 }
 
-variable "bucket_service" {
-  description = "Bucket module configuration"
-  type = object({
-    enabled  = bool
-    protocol = string
-    server   = string
-    port     = number
-    path     = string
-  })
-  default = {
-    enabled  = true
-    protocol = "https"
-    server   = "bucket-internal.kplian.com"
-    port     = 443
-    path     = ""
-  }
+# ========================================
+# FRONTEND CONFIG
+# ========================================
+variable "repository_name" {
+  description = "GitHub repository name"
+  type        = string
+  default     = "fe-webapp"
 }
 
-variable "products_service" {
-  description = "Products service configuration"
-  type = object({
-    enabled  = bool
-    protocol = string
-    server   = string
-    port     = number
-    path     = string
-  })
-  default = {
-    enabled  = true
-    protocol = "http"
-    server   = "164.68.96.88"
-    port     = 3103
-    path     = "/api"
-  }
-}
-
-variable "production_service" {
-  description = "Production service configuration"
-  type = object({
-    enabled  = bool
-    protocol = string
-    server   = string
-    port     = number
-    path     = string
-  })
-  default = {
-    enabled  = true
-    protocol = "http"
-    server   = "164.68.96.88"
-    port     = 3111
-    path     = "/api/v1"
-  }
-}
-
-variable "warehouse_service" {
-  description = "Warehouse module configuration"
-  type = object({
-    enabled  = bool
-    protocol = string
-    server   = string
-    port     = number
-    path     = string
-  })
-  default = {
-    enabled  = true
-    protocol = "https"
-    server   = "warehouse-internal.kplian.com"
-    port     = 443
-    path     = ""
-  }
-}
-
-variable "access_service" {
-  description = "Access module configuration"
-  type = object({
-    enabled  = bool
-    protocol = string
-    server   = string
-    port     = number
-    path     = string
-  })
-  default = {
-    enabled  = true
-    protocol = "https"
-    server   = "access-internal.kplian.com"
-    port     = 443
-    path     = ""
-  }
-}
-
-variable "crm_service" {
-  description = "CRM module configuration"
-  type = object({
-    enabled  = bool
-    protocol = string
-    server   = string
-    port     = number
-    path     = string
-  })
-  default = {
-    enabled  = true
-    protocol = "https"
-    server   = "crm-internal.kplian.com"
-    port     = 443
-    path     = ""
-  }
-}
-
-variable "obituary_service" {
-  description = "Obituary module configuration"
-  type = object({
-    enabled  = bool
-    protocol = string
-    server   = string
-    port     = number
-    path     = string
-  })
-  default = {
-    enabled  = true
-    protocol = "https"
-    server   = "obituary-internal.kplian.com"
-    port     = 443
-    path     = ""
-  }
+variable "production_branch" {
+  description = "Main branch for production"
+  type        = string
+  default     = "main"
 }

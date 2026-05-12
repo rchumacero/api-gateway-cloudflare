@@ -1,0 +1,11 @@
+variable "cloudflare_account_id" {
+  type = string
+}
+
+variable "cloudflare_zone_id" {
+  type = string
+}
+
+variable "workspace" {
+  type = string
+}

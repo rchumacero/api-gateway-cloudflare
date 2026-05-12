@@ -7,18 +7,23 @@ const ALLOWED_ORIGINS = [
   'http://127.0.0.1:5173',
   'http://localhost:5173',
   'http://localhost:3000',
-  'http://localhost:8081'
+  'http://localhost:8081',
+  'https://app.kplian.com',
+  'https://app-dev-local.kplian.com'
 ];
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, PATCH, OPTIONS, HEAD',
-  'Access-Control-Allow-Headers': 'accept, authorization, content-type, x-requested-with',
+  'Access-Control-Allow-Headers': 'accept, authorization, content-type, x-requested-with, X-Vendor-Id, accept-language, time-zone',
   'Access-Control-Allow-Credentials': 'true',
   'Access-Control-Max-Age': '86400',
 };
 
 // Global cache for JWKS keys to improve performance
 let jwksCache = null;
+
+// Cache for UserInfo to avoid redundant Zitadel calls
+const userInfoCache = new Map();
 
 function getCorsHeaders(origin) {
   if (ALLOWED_ORIGINS.includes(origin) || (origin && origin.includes('localhost'))) {
@@ -49,15 +54,15 @@ async function verifyJWT(token, env) {
 
     const header = JSON.parse(base64urlDecode(parts[0]));
     const payload = JSON.parse(base64urlDecode(parts[1]));
-    
+
     // Claim validation
     const now = Math.floor(Date.now() / 1000);
     if (payload.iss !== env.ZITADEL_ISSUER) throw new Error('Invalid token issuer');
     if (payload.exp < now) throw new Error('Token has expired');
-    
-    const isAudValid = payload.aud === env.ZITADEL_CLIENT_ID || 
-                      (Array.isArray(payload.aud) && payload.aud.includes(env.ZITADEL_CLIENT_ID));
-    
+
+    const isAudValid = payload.aud === env.ZITADEL_CLIENT_ID ||
+      (Array.isArray(payload.aud) && payload.aud.includes(env.ZITADEL_CLIENT_ID));
+
     if (!isAudValid) throw new Error('Token audience mismatch');
 
     // Fetch and cache JWKS
@@ -103,9 +108,9 @@ export default {
     // Authentication Layer
     const authHeader = request.headers.get('Authorization');
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return new Response(JSON.stringify({ error: 'Unauthorized', details: 'Missing Authorization header' }), { 
-        status: 401, 
-        headers: { ...getCorsHeaders(origin), 'Content-Type': 'application/json' } 
+      return new Response(JSON.stringify({ error: 'Unauthorized', details: 'Missing Authorization header' }), {
+        status: 401,
+        headers: { ...getCorsHeaders(origin), 'Content-Type': 'application/json' }
       });
     }
 
@@ -113,13 +118,42 @@ export default {
     const authResult = await verifyJWT(token, env);
 
     if (!authResult.valid) {
-      return new Response(JSON.stringify({ 
-        error: 'Unauthorized', 
-        details: authResult.error 
+      return new Response(JSON.stringify({
+        error: 'Unauthorized',
+        details: authResult.error
       }), {
         status: 401,
         headers: { ...getCorsHeaders(origin), 'Content-Type': 'application/json' },
       });
+    }
+
+    // Try to get a human-readable identifier from token
+    let userIdentifier = authResult.payload.preferred_username ||
+      authResult.payload.email ||
+      authResult.payload.name;
+
+    // If identifier is missing from token, try to fetch from UserInfo endpoint (with cache)
+    if (!userIdentifier || userIdentifier === authResult.payload.sub) {
+      const cacheKey = authResult.payload.sub;
+      if (userInfoCache.has(cacheKey)) {
+        userIdentifier = userInfoCache.get(cacheKey);
+      } else {
+        try {
+          const issuer = env.ZITADEL_ISSUER.endsWith('/') ? env.ZITADEL_ISSUER.slice(0, -1) : env.ZITADEL_ISSUER;
+          const userInfoResp = await fetch(`${issuer}/oidc/v1/userinfo`, {
+            headers: { Authorization: `Bearer ${token}` }
+          });
+          if (userInfoResp.ok) {
+            const userInfo = await userInfoResp.json();
+            userIdentifier = userInfo.preferred_username || userInfo.email || userInfo.name || authResult.payload.sub;
+            // Cache for the duration of the worker isolate
+            userInfoCache.set(cacheKey, userIdentifier);
+          }
+        } catch (e) {
+          console.error('Gateway: Failed to fetch userinfo', e);
+          userIdentifier = authResult.payload.sub;
+        }
+      }
     }
 
     // Routing Logic
@@ -132,6 +166,7 @@ export default {
       '/access': env.ACCESS_SERVICE_URL,
       '/crm': env.CRM_SERVICE_URL,
       '/obituary': env.OBITUARY_SERVICE_URL,
+      '/translation': env.TRANSLATION_SERVICE_URL,
     };
 
     const url = new URL(request.url);
@@ -143,22 +178,29 @@ export default {
     }
 
     const targetUrl = routes[prefix] + path.slice(prefix.length) + url.search;
-    const backendHeaders = new Headers(request.headers);
-    
-    // Inject identity header for microservices
-    backendHeaders.set('X-User-Id', authResult.payload.sub);
-    
+    // Forward headers (skipping Host to avoid Cloudflare routing issues)
+    const backendHeaders = new Headers();
+    for (const [key, value] of request.headers.entries()) {
+      if (key.toLowerCase() !== 'host') {
+        backendHeaders.set(key, value);
+      }
+    }
+    backendHeaders.set('X-User-Id', userIdentifier);
+
     try {
       const response = await fetch(new Request(targetUrl, {
         method: request.method,
         headers: backendHeaders,
         body: request.method !== 'GET' && request.method !== 'HEAD' ? request.body : null,
-        redirect: 'follow',
+        redirect: 'manual',
       }));
 
       const newHeaders = new Headers(response.headers);
       const cors = getCorsHeaders(origin);
       for (const [k, v] of Object.entries(cors)) newHeaders.set(k, v);
+
+      // Debug header to see what reached the backend
+      newHeaders.set('X-Debug-User-Id', userIdentifier);
 
       return new Response(response.body, { status: response.status, headers: newHeaders });
     } catch (e) {

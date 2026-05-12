@@ -18,19 +18,58 @@ provider "cloudflare" {
 }
 
 # ========================================
-# DNS CONFIGURATION
+# MODULE: TUNNEL
 # ========================================
+module "tunnel" {
+  source = "./modules/tunnel"
 
-# record for the API gateway
-resource "cloudflare_record" "api_gateway" {
-  zone_id = var.cloudflare_zone_id
-  name    = split(".", var.domain)[0]
-  content = "192.0.2.1" # Dummy IP as Workers will handle the traffic
-  type    = "A"
-  proxied = true
+  cloudflare_account_id = var.cloudflare_account_id
+  cloudflare_zone_id    = var.cloudflare_zone_id
+  workspace             = terraform.workspace
 }
 
 # ========================================
-# WORKER CONFIGURATION
+# MODULE: GATEWAY (Workers)
 # ========================================
-# The actual gateway logic is in workers.tf
+module "gateway" {
+  source = "./modules/gateway"
+
+  cloudflare_account_id = var.cloudflare_account_id
+  cloudflare_zone_id    = var.cloudflare_zone_id
+  workspace             = terraform.workspace
+  domain                = var.domain
+  zitadel_issuer        = var.zitadel_issuer
+  zitadel_client_id     = var.zitadel_client_id
+  services              = var.services
+}
+
+# ========================================
+# MODULE: FRONTEND (Pages)
+# ========================================
+module "frontend" {
+  source = "./modules/frontend"
+
+  cloudflare_account_id = var.cloudflare_account_id
+  cloudflare_zone_id    = var.cloudflare_zone_id
+  workspace             = terraform.workspace
+  project_name          = "kplian-webapp"
+  repository_name       = var.repository_name
+  branch                = var.production_branch
+  domain                = var.frontend_domain
+  
+  environment_variables = {
+    NEXT_PUBLIC_API_URL          = "https://${var.domain}"
+    NODE_VERSION                 = "20"
+    NPM_CONFIG_LEGACY_PEER_DEPS  = "true"
+    NEXT_TURBO                   = "0"
+    ZITADEL_ISSUER               = var.zitadel_issuer
+    NEXT_PUBLIC_ZITADEL_ISSUER   = var.zitadel_issuer
+    ZITADEL_CLIENT_ID            = var.zitadel_client_id
+    AUTH_TRUST_HOST              = "true"
+  }
+}
+
+output "tunnel_token" {
+  value     = module.tunnel.tunnel_token
+  sensitive = true
+}

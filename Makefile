@@ -2,28 +2,61 @@
 TERRAFORM = $(shell which terraform 2>/dev/null || echo /opt/homebrew/bin/terraform)
 CLOUDFLARED = $(shell which cloudflared 2>/dev/null || echo /opt/homebrew/bin/cloudflared)
 
-.PHONY: help init plan start stop tunnel
+.PHONY: help init plan-local apply-local plan-prod apply-prod tunnel stop-local stop-prod
 
-help: ## Show this help message
+help: ## Mostrar esta ayuda
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-15s\033[0m %s\n", $$1, $$2}'
 
-init: ## Initialize Terraform
+init: ## Inicializar Terraform
 	$(TERRAFORM) init
 
-plan: ## Show infrastructure changes
-	$(TERRAFORM) plan
+# --- ENTORNO LOCAL ---
+plan-local: ## Ver cambios para Local
+	$(TERRAFORM) workspace select local || $(TERRAFORM) workspace new local
+	$(TERRAFORM) plan -var-file="local.tfvars"
 
-start: ## Apply Terraform configuration (Deploy everything)
-	$(TERRAFORM) apply -auto-approve
+apply-local: ## Desplegar Local
+	$(TERRAFORM) workspace select local || $(TERRAFORM) workspace new local
+	$(TERRAFORM) apply -var-file="local.tfvars" -auto-approve
 
-stop: ## Destroy Terraform configuration (Cleanup)
-	$(TERRAFORM) destroy -auto-approve
+stop: stop-local ## Alias para eliminar Local
+	$(TERRAFORM) workspace select local
+	$(TERRAFORM) destroy -var-file="local.tfvars" -auto-approve
 
-tunnel: ## Start the Cloudflare Tunnel locally
-	@TOKEN=$$(terraform output -raw tunnel_token 2>/dev/null); \
+# --- ENTORNO PRODUCCIÓN ---
+plan-prod: ## Ver cambios para Producción
+	$(TERRAFORM) workspace select prod || $(TERRAFORM) workspace new prod
+	$(TERRAFORM) plan -var-file="prod.tfvars"
+
+apply-prod: ## Desplegar Producción
+	$(TERRAFORM) workspace select prod || $(TERRAFORM) workspace new prod
+	$(TERRAFORM) apply -var-file="prod.tfvars" -auto-approve
+
+output-prod: ## Obtener token para el VPS
+	@$(TERRAFORM) workspace select prod > /dev/null
+	@$(TERRAFORM) output -raw tunnel_token
+
+stop-prod: ## Eliminar Producción
+	$(TERRAFORM) workspace select prod
+	$(TERRAFORM) destroy -var-file="prod.tfvars" -auto-approve
+
+# --- UTILIDADES ---
+tunnel: ## Iniciar túnel LOCAL (forzado a workspace local)
+	@$(TERRAFORM) workspace select local > /dev/null; \
+	TOKEN=$$($(TERRAFORM) output -raw tunnel_token 2>/dev/null); \
 	if [ -z "$$TOKEN" ]; then \
-		echo "\033[31mError: tunnel_token not found. Did you run 'make start' already?\033[0m"; \
+		echo "\033[31mError: tunnel_token local no encontrado. ¿Corriste 'make apply-local'?\033[0m"; \
 		exit 1; \
 	fi; \
-	echo "\033[32mStarting Cloudflare Tunnel...\033[0m"; \
-	$(CLOUDFLARED) tunnel run --token $$TOKEN
+	echo "\033[32mIniciando Túnel Cloudflare LOCAL...\033[0m"; \
+	$(CLOUDFLARED) tunnel --protocol http2 run --token $$TOKEN
+
+tunnel-prod: ## Iniciar túnel de PRODUCCIÓN (¡Cuidado!)
+	@$(TERRAFORM) workspace select prod > /dev/null; \
+	TOKEN=$$($(TERRAFORM) output -raw tunnel_token 2>/dev/null); \
+	if [ -z "$$TOKEN" ]; then \
+		echo "\033[31mError: tunnel_token prod no encontrado.\033[0m"; \
+		exit 1; \
+	fi; \
+	echo "\033[33mIniciando Túnel Cloudflare PRODUCCIÓN...\033[0m"; \
+	$(CLOUDFLARED) tunnel --protocol http2 run --token $$TOKEN
