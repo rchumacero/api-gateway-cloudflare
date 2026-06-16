@@ -105,53 +105,66 @@ export default {
       return new Response(null, { status: 204, headers: getCorsHeaders(origin) });
     }
 
-    // Authentication Layer
-    const authHeader = request.headers.get('Authorization');
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return new Response(JSON.stringify({ error: 'Unauthorized', details: 'Missing Authorization header' }), {
-        status: 401,
-        headers: { ...getCorsHeaders(origin), 'Content-Type': 'application/json' }
-      });
-    }
+    const url = new URL(request.url);
+    const path = url.pathname;
 
-    const token = authHeader.split(' ')[1];
-    const authResult = await verifyJWT(token, env);
+    // Determine if this is a public health check endpoint
+    const isHealthCheck = path.endsWith('/health') ||
+                          path.endsWith('/health/live') ||
+                          path.endsWith('/health/ready') ||
+                          path.endsWith('/health/started');
 
-    if (!authResult.valid) {
-      return new Response(JSON.stringify({
-        error: 'Unauthorized',
-        details: authResult.error
-      }), {
-        status: 401,
-        headers: { ...getCorsHeaders(origin), 'Content-Type': 'application/json' },
-      });
-    }
+    let userIdentifier = 'anonymous';
 
-    // Try to get a human-readable identifier from token
-    let userIdentifier = authResult.payload.preferred_username ||
-      authResult.payload.email ||
-      authResult.payload.name;
+    if (!isHealthCheck) {
+      // Authentication Layer
+      const authHeader = request.headers.get('Authorization');
+      if (!authHeader || !authHeader.startsWith('Bearer ')) {
+        return new Response(JSON.stringify({ error: 'Unauthorized', details: 'Missing Authorization header' }), {
+          status: 401,
+          headers: { ...getCorsHeaders(origin), 'Content-Type': 'application/json' }
+        });
+      }
 
-    // If identifier is missing from token, try to fetch from UserInfo endpoint (with cache)
-    if (!userIdentifier || userIdentifier === authResult.payload.sub) {
-      const cacheKey = authResult.payload.sub;
-      if (userInfoCache.has(cacheKey)) {
-        userIdentifier = userInfoCache.get(cacheKey);
-      } else {
-        try {
-          const issuer = env.ZITADEL_ISSUER.endsWith('/') ? env.ZITADEL_ISSUER.slice(0, -1) : env.ZITADEL_ISSUER;
-          const userInfoResp = await fetch(`${issuer}/oidc/v1/userinfo`, {
-            headers: { Authorization: `Bearer ${token}` }
-          });
-          if (userInfoResp.ok) {
-            const userInfo = await userInfoResp.json();
-            userIdentifier = userInfo.preferred_username || userInfo.email || userInfo.name || authResult.payload.sub;
-            // Cache for the duration of the worker isolate
-            userInfoCache.set(cacheKey, userIdentifier);
+      const token = authHeader.split(' ')[1];
+      const authResult = await verifyJWT(token, env);
+
+      if (!authResult.valid) {
+        return new Response(JSON.stringify({
+          error: 'Unauthorized',
+          details: authResult.error
+        }), {
+          status: 401,
+          headers: { ...getCorsHeaders(origin), 'Content-Type': 'application/json' },
+        });
+      }
+
+      // Try to get a human-readable identifier from token
+      userIdentifier = authResult.payload.preferred_username ||
+        authResult.payload.email ||
+        authResult.payload.name;
+
+      // If identifier is missing from token, try to fetch from UserInfo endpoint (with cache)
+      if (!userIdentifier || userIdentifier === authResult.payload.sub) {
+        const cacheKey = authResult.payload.sub;
+        if (userInfoCache.has(cacheKey)) {
+          userIdentifier = userInfoCache.get(cacheKey);
+        } else {
+          try {
+            const issuer = env.ZITADEL_ISSUER.endsWith('/') ? env.ZITADEL_ISSUER.slice(0, -1) : env.ZITADEL_ISSUER;
+            const userInfoResp = await fetch(`${issuer}/oidc/v1/userinfo`, {
+              headers: { Authorization: `Bearer ${token}` }
+            });
+            if (userInfoResp.ok) {
+              const userInfo = await userInfoResp.json();
+              userIdentifier = userInfo.preferred_username || userInfo.email || userInfo.name || authResult.payload.sub;
+              // Cache for the duration of the worker isolate
+              userInfoCache.set(cacheKey, userIdentifier);
+            }
+          } catch (e) {
+            console.error('Gateway: Failed to fetch userinfo', e);
+            userIdentifier = authResult.payload.sub;
           }
-        } catch (e) {
-          console.error('Gateway: Failed to fetch userinfo', e);
-          userIdentifier = authResult.payload.sub;
         }
       }
     }
@@ -167,10 +180,9 @@ export default {
       '/crm': env.CRM_SERVICE_URL,
       '/obituary': env.OBITUARY_SERVICE_URL,
       '/translation': env.TRANSLATION_SERVICE_URL,
+      '/workflow': env.WORKFLOW_SERVICE_URL,
     };
 
-    const url = new URL(request.url);
-    const path = url.pathname;
     const prefix = Object.keys(routes).find(p => path.startsWith(p));
 
     if (!prefix) {

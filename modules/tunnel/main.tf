@@ -33,7 +33,7 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "kplian_gateway_confi
     }
     ingress_rule {
       hostname = "warehouse-internal-${var.workspace}.kplian.com"
-      service  = var.workspace == "prod" ? "http://kp-ms-warehouse:8081" : "http://localhost:8081"
+      service  = var.workspace == "prod" ? "http://kp-ms-warehouse:3109" : "http://localhost:3109"
     }
     ingress_rule {
       hostname = "access-internal-${var.workspace}.kplian.com"
@@ -59,6 +59,10 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "kplian_gateway_confi
       hostname = "production-internal-${var.workspace}.kplian.com"
       service  = var.workspace == "prod" ? "http://kp-ms-production:8001" : "http://localhost:3106"
     }
+    ingress_rule {
+      hostname = "workflow-internal-${var.workspace}.kplian.com"
+      service  = var.workspace == "prod" ? "http://kp-ms-workflow:8001" : "http://localhost:3107"
+    }
     # Catch-all rule (required)
     ingress_rule {
       service = "http_status:404"
@@ -77,7 +81,8 @@ resource "cloudflare_record" "tunnel_records" {
     "obituary-internal",
     "storage",
     "translation-internal",
-    "production-internal"
+    "production-internal",
+    "workflow-internal"
   ])
 
   zone_id = var.cloudflare_zone_id
