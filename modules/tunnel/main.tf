@@ -63,6 +63,10 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "kplian_gateway_confi
       hostname = "workflow-internal-${var.workspace}.kplian.com"
       service  = var.workspace == "prod" ? "http://kp-ms-workflow:8001" : "http://localhost:3107"
     }
+    ingress_rule {
+      hostname = "business-rules-internal-${var.workspace}.kplian.com"
+      service  = var.workspace == "prod" ? "http://kp-ms-business-rules:8001" : "http://localhost:3108"
+    }
     # Catch-all rule (required)
     ingress_rule {
       service = "http_status:404"
