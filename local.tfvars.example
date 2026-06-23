@@ -1,0 +1,22 @@
+# ========================================
+# LOCAL DEVELOPMENT SETTINGS
+# ========================================
+
+domain          = ""
+frontend_domain = ""
+zitadel_issuer  = ""
+zitadel_client_id = ""
+
+
+services = {
+  parameter  = { enabled = true, protocol = "https", server = "parameter-internal-local.kplian.com", port = 443, path = "" }
+  bucket     = { enabled = true, protocol = "https", server = "bucket-internal-local.kplian.com", port = 443, path = "" }
+  products   = { enabled = true, protocol = "http",  server = "164.68.96.88", port = 3103, path = "/api" }
+  production = { enabled = true, protocol = "https", server = "production-internal-local.kplian.com", port = 443, path = "" }
+  warehouse  = { enabled = true, protocol = "https", server = "warehouse-internal-local.kplian.com", port = 443, path = "" }
+  access     = { enabled = true, protocol = "https", server = "access-internal-local.kplian.com", port = 443, path = "" }
+  crm        = { enabled = true, protocol = "https", server = "crm-internal-local.kplian.com", port = 443, path = "" }
+  obituary   = { enabled = true, protocol = "https", server = "obituary-internal-local.kplian.com", port = 443, path = "" }
+  translation= { enabled = true, protocol = "https", server = "translation-internal-local.kplian.com", port = 443, path = "" }
+  workflow   = { enabled = true, protocol = "https", server = "workflow-internal-local.kplian.com", port = 443, path = "" }
+}

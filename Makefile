@@ -2,13 +2,21 @@
 TERRAFORM = $(shell which terraform 2>/dev/null || echo /opt/homebrew/bin/terraform)
 CLOUDFLARED = $(shell which cloudflared 2>/dev/null || echo /opt/homebrew/bin/cloudflared)
 
-.PHONY: help init plan-local apply-local plan-prod apply-prod tunnel stop-local stop-prod
+.PHONY: help init import-local import-prod plan-local apply-local plan-prod apply-prod tunnel stop-local stop-prod
 
 help: ## Mostrar esta ayuda
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-15s\033[0m %s\n", $$1, $$2}'
 
 init: ## Inicializar Terraform
 	$(TERRAFORM) init
+
+import-local: ## Importar recursos existentes de Cloudflare al state (local)
+	@chmod +x scripts/import-cloudflare.sh
+	./scripts/import-cloudflare.sh local local.tfvars
+
+import-prod: ## Importar recursos existentes de Cloudflare al state (prod)
+	@chmod +x scripts/import-cloudflare.sh
+	./scripts/import-cloudflare.sh prod prod.tfvars
 
 # --- ENTORNO LOCAL ---
 plan-local: ## Ver cambios para Local
