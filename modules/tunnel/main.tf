@@ -86,7 +86,8 @@ resource "cloudflare_record" "tunnel_records" {
     "storage",
     "translation-internal",
     "production-internal",
-    "workflow-internal"
+    "workflow-internal",
+    "business-rules-internal"
   ])
 
   zone_id = var.cloudflare_zone_id

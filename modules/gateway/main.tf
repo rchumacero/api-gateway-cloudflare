@@ -16,7 +16,7 @@ resource "cloudflare_workers_script" "api_gateway_worker" {
   dynamic "plain_text_binding" {
     for_each = var.services
     content {
-      name = "${upper(plain_text_binding.key)}_SERVICE_URL"
+      name = "${upper(replace(plain_text_binding.key, "-", "_"))}_SERVICE_URL"
       text = "${plain_text_binding.value.protocol}://${plain_text_binding.value.server}:${plain_text_binding.value.port}${plain_text_binding.value.path}"
     }
   }

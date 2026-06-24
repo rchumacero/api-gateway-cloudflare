@@ -110,9 +110,9 @@ export default {
 
     // Determine if this is a public health check endpoint
     const isHealthCheck = path.endsWith('/health') ||
-                          path.endsWith('/health/live') ||
-                          path.endsWith('/health/ready') ||
-                          path.endsWith('/health/started');
+      path.endsWith('/health/live') ||
+      path.endsWith('/health/ready') ||
+      path.endsWith('/health/started');
 
     let userIdentifier = 'anonymous';
 
@@ -181,6 +181,7 @@ export default {
       '/obituary': env.OBITUARY_SERVICE_URL,
       '/translation': env.TRANSLATION_SERVICE_URL,
       '/workflow': env.WORKFLOW_SERVICE_URL,
+      '/business-rules': env.BUSINESS_RULES_SERVICE_URL,
     };
 
     const prefix = Object.keys(routes).find(p => path.startsWith(p));
